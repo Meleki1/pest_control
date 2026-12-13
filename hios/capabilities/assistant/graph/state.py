@@ -51,6 +51,7 @@ class HomeAssistantState(TypedDict, total=False):
     goals: GoalResult | None
 
     communicated_safety_guidance: list[str]
+    symptom_check_asked: bool
     maintenance_recommendations: list[MaintenanceRecommendation]
     maintenance_records: list[object]
     explicit_intent_history: list[str]

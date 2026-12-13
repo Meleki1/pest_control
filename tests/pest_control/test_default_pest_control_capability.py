@@ -3722,20 +3722,22 @@ async def test_scratching_produces_safety_and_evidence_plan():
 
     goal = result.goals.goals[0]
 
-    assert goal.id == "investigate_rodent_activity"
-    assert goal.name == "Gather visual evidence"
-    assert goal.source_hypothesis == "rodent"
+    assert goal.id == "ask_symptom"
+    assert goal.name == "Ask about other signs"
+    assert "droppings" in goal.description.lower()
+    assert "photo" not in goal.description.lower()
+    assert "image" not in goal.description.lower()
 
     assert result.plans is not None
     assert len(result.plans.plans) == 1
 
     plan = result.plans.plans[0]
 
-    assert plan.goal_id == "investigate_rodent_activity"
-    assert plan.name == "Gather Visual Evidence"
+    assert plan.goal_id == "ask_symptom"
+    assert plan.name == "Ask About Other Signs"
 
     assert len(plan.tasks) == 1
-    assert plan.tasks[0].name == "Request Image Evidence"
+    assert plan.tasks[0].name == "Ask Symptom Question"
     assert plan.tasks[0].required is True
     assert result.decision is not None
     assert result.decision.decision is not None
@@ -3745,10 +3747,11 @@ async def test_scratching_produces_safety_and_evidence_plan():
     assert result.execution is not None
     assert result.execution.execution is not None
     assert result.execution.execution.actions
-    assert any(
-        action.action_type == ActionType.IMAGE_REQUEST
-        for action in result.execution.execution.actions
+    assert result.execution.execution.actions[0].action_type == (
+        ActionType.USER_INPUT
     )
+    assert result.assessment is not None
+    assert result.assessment.status.value == "suspected"
 
 
 @pytest.mark.asyncio
@@ -4257,23 +4260,25 @@ async def test_pest_control_uses_specialized_rodent_evidence_plan():
 
     goal = result.goals.goals[0]
 
-    assert goal.id == "investigate_rodent_activity"
-    assert goal.name == "Gather visual evidence"
-    assert goal.source_hypothesis == "rodent"
+    assert goal.id == "ask_symptom"
+    assert goal.name == "Ask about other signs"
+    assert "droppings" in goal.description.lower()
     assert result.plans is not None
     assert len(result.plans.plans) == 1
 
     plan = result.plans.plans[0]
 
-    assert plan.goal_id == "investigate_rodent_activity"
-    assert plan.name == "Gather Visual Evidence"
+    assert plan.goal_id == "ask_symptom"
+    assert plan.name == "Ask About Other Signs"
 
     assert len(plan.tasks) == 1
-    assert plan.tasks[0].name == "Request Image Evidence"
+    assert plan.tasks[0].name == "Ask Symptom Question"
     assert result.execution is not None
 
     actions = result.execution.execution.actions
 
     assert len(actions) == 1
 
-    assert actions[0].action_type == ActionType.IMAGE_REQUEST
+    assert actions[0].action_type == ActionType.USER_INPUT
+    assert result.assessment is not None
+    assert result.assessment.status.value == "suspected"

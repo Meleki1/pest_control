@@ -21,3 +21,22 @@ class AssistantActionResponseBuilder:
                      "Could you send me a photo of the affected area?"
                  )
         return None
+
+    def build_symptom_question(
+        self,
+        *,
+        actions: list[Action] | None,
+    ) -> str | None:
+
+        if not actions:
+            return None
+
+        for action in actions:
+            if (
+                action.action_type == ActionType.USER_INPUT
+                and action.name == "Ask Symptom Question"
+            ):
+                description = (action.description or "").strip()
+                return description or None
+
+        return None

@@ -71,6 +71,45 @@ def is_negative(message: str) -> bool:
     return normalized.startswith("no ") or normalized == "no"
 
 
+_CONTRAST_SPLIT = re.compile(
+    r"\s+\b(?:but|however|except|although)\b\s+",
+    re.IGNORECASE,
+)
+
+_NEGATION = re.compile(
+    r"\b(?:no|nope|nah|none|nothing|neither|never|not|"
+    r"don't|dont|didn't|didnt|doesn't|doesnt|"
+    r"haven't|havent|hasn't|hasnt|cannot|can't|cant|without)\b"
+    r"|\bdo not\b|\bdid not\b|\bdoes not\b|\bhave not\b|\bhas not\b",
+    re.IGNORECASE,
+)
+
+
+def without_denied_signs(text: str) -> str:
+    """Remove clauses that deny signs, whatever words were used.
+
+    A lead denial covers the whole list, so "I don't see scratching,
+    odor, or gnawing" adds no signs. A contrast keeps the later part:
+    "I don't smell anything but I see gnawing" keeps the gnawing.
+    """
+
+    kept: list[str] = []
+    for line in text.splitlines():
+        for piece in _CONTRAST_SPLIT.split(line):
+            bits = [
+                bit.strip(" .;")
+                for bit in piece.split(",")
+                if bit.strip(" .;")
+            ]
+            if not bits or _NEGATION.search(bits[0]):
+                continue
+            for bit in bits:
+                if _NEGATION.search(bit):
+                    continue
+                kept.append(bit)
+    return "\n".join(kept)
+
+
 def is_submit_confirmation(message: str) -> bool:
     normalized = _normalize(message)
     if normalized in _SUBMIT_CONFIRM:

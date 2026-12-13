@@ -414,3 +414,161 @@ async def test_cockroach_musty_odor_produces_possible_cockroach_activity():
 
     assert "Possible cockroach activity" in result.facts
 
+
+@pytest.mark.asyncio
+async def test_scratching_asks_for_the_other_rodent_signs():
+    repository = YamlRuleRepository(RULES_PATH)
+
+    capability = RuleKnowledgeCapability(
+        repository=repository,
+        evaluator=RuleEvaluator(),
+        evidence_factory=EvidenceFactory(),
+    )
+
+    result = await capability.execute(
+        KnowledgeRequest(
+            observation="I can hear scratching in my kitchen.",
+        ),
+        None,
+    )
+
+    assert "Possible rodent activity" in result.facts
+    assert "High confidence infestation" not in result.facts
+    assert result.symptom_question is not None
+    assert "\n" not in result.symptom_question
+    question = result.symptom_question.lower()
+    assert question.startswith("do you see ")
+    assert "droppings" in question
+    assert "scratching" not in question
+    assert "say no" not in question
+    assert "photo" not in question
+    assert "image" not in question
+
+
+@pytest.mark.asyncio
+async def test_droppings_and_scratching_do_not_ask_for_more_signs():
+    repository = YamlRuleRepository(RULES_PATH)
+
+    capability = RuleKnowledgeCapability(
+        repository=repository,
+        evaluator=RuleEvaluator(),
+        evidence_factory=EvidenceFactory(),
+    )
+
+    result = await capability.execute(
+        KnowledgeRequest(
+            observation=(
+                "I can hear scratching in my kitchen. "
+                "I also see droppings."
+            ),
+        ),
+        None,
+    )
+
+    assert "High confidence infestation" in result.facts
+    assert result.symptom_question is None
+
+
+@pytest.mark.asyncio
+async def test_symptom_question_is_not_repeated():
+    repository = YamlRuleRepository(RULES_PATH)
+
+    capability = RuleKnowledgeCapability(
+        repository=repository,
+        evaluator=RuleEvaluator(),
+        evidence_factory=EvidenceFactory(),
+    )
+
+    result = await capability.execute(
+        KnowledgeRequest(
+            observation="I can hear scratching in my kitchen.\nno",
+            symptom_check_asked=True,
+        ),
+        None,
+    )
+
+    assert "Possible rodent activity" in result.facts
+    assert result.symptom_question is None
+
+
+@pytest.mark.asyncio
+async def test_droppings_lists_every_other_sign_in_one_question():
+    repository = YamlRuleRepository(RULES_PATH)
+
+    capability = RuleKnowledgeCapability(
+        repository=repository,
+        evaluator=RuleEvaluator(),
+        evidence_factory=EvidenceFactory(),
+    )
+
+    result = await capability.execute(
+        KnowledgeRequest(
+            observation="I found droppings in the kitchen.",
+        ),
+        None,
+    )
+
+    assert result.symptom_question == (
+        "Do you see scratching, odor, gnawing, or a rodent sighting?"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "no",
+        "nope",
+        "I haven't noticed any of those",
+        "I don't see scratching, odor, gnawing, or a rodent sighting",
+        "none of them",
+        "nothing like that",
+        "not that I've seen",
+    ],
+)
+async def test_a_denial_does_not_count_the_signs_it_mentions(reply):
+    repository = YamlRuleRepository(RULES_PATH)
+
+    capability = RuleKnowledgeCapability(
+        repository=repository,
+        evaluator=RuleEvaluator(),
+        evidence_factory=EvidenceFactory(),
+    )
+
+    result = await capability.execute(
+        KnowledgeRequest(
+            observation=(
+                "I found droppings in the kitchen.\n"
+                f"{reply}"
+            ),
+            symptom_check_asked=True,
+        ),
+        None,
+    )
+
+    assert "High confidence infestation" not in result.facts
+    assert result.symptom_question is None
+
+
+@pytest.mark.asyncio
+async def test_a_denial_can_still_include_a_sign_the_user_does_see():
+    repository = YamlRuleRepository(RULES_PATH)
+
+    capability = RuleKnowledgeCapability(
+        repository=repository,
+        evaluator=RuleEvaluator(),
+        evidence_factory=EvidenceFactory(),
+    )
+
+    result = await capability.execute(
+        KnowledgeRequest(
+            observation=(
+                "I found droppings in the kitchen.\n"
+                "I don't smell anything but I hear scratching"
+            ),
+        ),
+        None,
+    )
+
+    assert "High confidence infestation" in result.facts
+

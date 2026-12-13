@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from inspect import isawaitable
+
 from hios.capabilities.understanding.contract import (
     UnderstandingCapability,
     UnderstandingRequest,
@@ -27,6 +29,9 @@ class RuleUnderstandingCapability(
         context,
     ) -> UnderstandingResult:
 
-        return await self._strategy.understand(
+        result = self._strategy.understand(
             request,
         )
+        if isawaitable(result):
+            return await result
+        return result

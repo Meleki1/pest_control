@@ -52,6 +52,29 @@ class DefaultPlanner(Planner):
                     goal.id,
                     plan,
                 )
+            elif goal.id == "ask_symptom":
+                plan = Plan(
+                    goal_id=goal.id,
+                    name="Ask About Other Signs",
+                    description=(
+                        "Ask which other listed signs the "
+                        "homeowner has noticed."
+                    ),
+                    priority=goal.priority,
+                    tasks=[
+                        Task(
+                            name="Ask Symptom Question",
+                            description=goal.description,
+                            required=True,
+                        ),
+                    ],
+                )
+
+                plans.setdefault(
+                    goal.id,
+                    plan,
+                )
+
             elif goal.id.startswith("address_confirmed_"):
                 plan = Plan(
                     goal_id=goal.id,

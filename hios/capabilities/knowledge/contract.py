@@ -16,12 +16,15 @@ class InputData(HIOSModel):
 class KnowledgeRequest(CapabilityRequest):
     observation: str
     evidence: list[str] = Field(default_factory=list)
+    symptom_check_asked: bool = False
 
 
 class KnowledgeResult(CapabilityResult):
     facts: list[str]
 
     evidence: list[Evidence]
+
+    symptom_question: str | None = None
 
 
 

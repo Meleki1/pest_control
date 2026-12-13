@@ -19,6 +19,9 @@ from hios.capabilities.assistant.models.interaction_routing import InteractionRo
 from langchain_core.messages import HumanMessage, AIMessage
 from hios.capabilities.execution.models.action import ActionType
 from hios.capabilities.pest_control.referral.models import PestReferralPhase
+from hios.capabilities.pest_control.referral.message_parsing import (
+    without_denied_signs,
+)
 from hios.capabilities.assistant.response.safety_guidance_append import (
     append_safety_guidance_to_message,
 )
@@ -28,10 +31,7 @@ _PHOTO_PLACEHOLDER = "I've attached a photo of the issue."
 
 
 def _carried_report(state: HomeAssistantState) -> str | None:
-    """Keep the earlier homeowner report when this turn is a photo."""
-
-    if state.get("image_diagnosis") is None:
-        return None
+    """Keep earlier signs so a later answer can complete a rule."""
 
     prior = state.get("observation")
     if prior is None:
@@ -46,12 +46,14 @@ def _carried_report(state: HomeAssistantState) -> str | None:
         return None
 
     description = description.strip()
-    message = (state.get("message") or "").strip()
+    message = without_denied_signs((state.get("message") or "").strip())
 
+    lines = [line.strip() for line in description.splitlines()]
     if (
         not message
         or message == _PHOTO_PLACEHOLDER
-        or message in description
+        or message == description
+        or message in lines
     ):
         return description
 
@@ -184,7 +186,10 @@ def create_nodes(
                     ),
                     previously_communicated_guidance=state.get(
                         "communicated_safety_guidance", []
-                    )
+                    ),
+                    symptom_check_asked=bool(
+                        state.get("symptom_check_asked", False)
+                    ),
                 )
             )
 
@@ -269,11 +274,18 @@ def create_nodes(
             if execution is not None:
                 actions = execution.actions
 
-        photo_request = (
-            action_response_builder.build_photo_request(
+        symptom_question = (
+            action_response_builder.build_symptom_question(
                 actions=actions,
             )
-         )
+        )
+        photo_request = None
+        if symptom_question is None:
+            photo_request = (
+                action_response_builder.build_photo_request(
+                    actions=actions,
+                )
+            )
 
         referral_message = state.get(
             "pest_referral_message",
@@ -309,6 +321,10 @@ def create_nodes(
 
         message = _append_photo_request(
             message,
+            symptom_question,
+        )
+        message = _append_photo_request(
+            message,
             photo_request,
         )
 
@@ -322,7 +338,12 @@ def create_nodes(
 
         metadata = {}
 
-        if photo_request is not None:
+        if symptom_question is not None:
+            metadata = {
+                "action_type": ActionType.USER_INPUT.value,
+                "requires_user_input": True,
+            }
+        elif photo_request is not None:
       
             capability = "image_diagnosis"
             metadata = {
@@ -371,6 +392,9 @@ def create_nodes(
             build_result["communicated_safety_guidance"] = (
                 previously_communicated + appended_guidance
             )
+
+        if symptom_question:
+            build_result["symptom_check_asked"] = True
 
         return build_result
 

@@ -6,6 +6,7 @@ from hios.capabilities.assistant.graph.state import HomeAssistantState
 from hios.capabilities.consent.consent_workflow import ConsentWorkflow
 from hios.capabilities.consent.models.consent import ConsentPurpose
 from hios.capabilities.pest_control.models.assessment import PestAssessment
+from hios.capabilities.understanding.models.hypothesis import HypothesisStatus
 from hios.capabilities.pest_control.referral.contact_form_submitter import (
     PestControlContactFormSubmitter,
 )
@@ -299,8 +300,9 @@ def _current_referral(
 def _issue_is_confirmed(
     assessment: PestAssessment | None,
 ) -> bool:
-    return assessment is not None and bool(
-        assessment.pest_type or assessment.explanation,
+    return (
+        assessment is not None
+        and assessment.status == HypothesisStatus.CONFIRMED
     )
 
 

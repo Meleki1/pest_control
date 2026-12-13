@@ -2,6 +2,9 @@ from uuid import uuid4
 
 from pydantic import Field
 
+from hios.capabilities.understanding.models.hypothesis import (
+    HypothesisStatus,
+)
 from hios.shared.base import HIOSModel
 
 
@@ -14,6 +17,8 @@ class PestAssessment(HIOSModel):
     observation_id: str
 
     pest_type: str | None = None
+
+    status: HypothesisStatus = HypothesisStatus.SUSPECTED
 
     confidence: float = 0.0
 

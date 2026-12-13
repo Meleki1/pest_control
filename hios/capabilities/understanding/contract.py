@@ -23,6 +23,7 @@ class UnderstandingResult(CapabilityResult):
     hypotheses: list[Hypothesis] = Field(default_factory=list)
     assumptions: list[Assumption] = Field(default_factory=list)
     unknowns: list[Unknown] = Field(default_factory=list)
+    symptom_question: str | None = None
 
 
 class UnderstandingCapability(

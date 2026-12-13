@@ -8,6 +8,7 @@ from hios.capabilities.knowledge.contract import (
 from hios.capabilities.understanding.contract import (
     UnderstandingCapability,
     UnderstandingRequest,
+    UnderstandingResult,
 )
 
 from hios.capabilities.pest_control.contract import (
@@ -67,7 +68,10 @@ from hios.capabilities.safety.capability import (
 from hios.capabilities.investigation.contract import (
     InvestigationCapability,
 )
-from hios.capabilities.understanding.models.hypothesis import HypothesisStatus
+from hios.capabilities.understanding.models.hypothesis import (
+    Hypothesis,
+    HypothesisStatus,
+)
 from hios.capabilities.safety.contract.result import SafetyGuidanceResult
 from hios.capabilities.pest_control.referral.message_parsing import (
     is_affirmative,
@@ -145,6 +149,7 @@ class DefaultPestControlCapability(
                 KnowledgeRequest(
                     observation=observation.description,
                     evidence=observation.evidence,
+                    symptom_check_asked=request.symptom_check_asked,
                 ),
                 context,
             )
@@ -159,6 +164,11 @@ class DefaultPestControlCapability(
                 ),
                 context,
             )
+        )
+        understanding_result = self._align_understanding(
+            understanding_result,
+            knowledge_result,
+            image_present=request.image_diagnosis is not None,
         )
 
         safety_guidance_result = SafetyGuidanceResult(
@@ -296,6 +306,77 @@ class DefaultPestControlCapability(
             safety_guidance=safety_guidance_result,
         )
 
+    def _align_understanding(
+        self,
+        understanding: UnderstandingResult,
+        knowledge,
+        *,
+        image_present: bool,
+    ) -> UnderstandingResult:
+        """Confirm only from a severe rule or a fitting photo.
+
+        A single reported sign stays suspected. The model may still
+        mark it confirmed; that is put back to suspected unless a
+        high-confidence rule matched, or a photo is present and the
+        model judged the description a fit.
+        """
+
+        high_confidence = any(
+            "high confidence" in fact.lower()
+            for fact in knowledge.facts
+        )
+        hypotheses = []
+
+        for hypothesis in understanding.hypotheses:
+            status = hypothesis.status
+            if high_confidence:
+                status = HypothesisStatus.CONFIRMED
+            elif not image_present and status == HypothesisStatus.CONFIRMED:
+                status = HypothesisStatus.SUSPECTED
+
+            if status != hypothesis.status:
+                hypothesis = hypothesis.model_copy(
+                    update={"status": status},
+                )
+            hypotheses.append(hypothesis)
+
+        if high_confidence and not hypotheses:
+            supporting = [
+                fact
+                for fact in knowledge.facts
+                if "high confidence" in fact.lower()
+            ]
+            hypotheses.append(
+                Hypothesis(
+                    id="confirmed-pest",
+                    name=supporting[0] if supporting else "Confirmed pest activity",
+                    description=(
+                        "The reported signs match a "
+                        "high-confidence infestation rule."
+                    ),
+                    confidence=0.9,
+                    supporting_facts=supporting or list(knowledge.facts),
+                    evidence=list(knowledge.evidence),
+                    status=HypothesisStatus.CONFIRMED,
+                )
+            )
+
+        confirmed = any(
+            hypothesis.status == HypothesisStatus.CONFIRMED
+            for hypothesis in hypotheses
+        )
+
+        return understanding.model_copy(
+            update={
+                "hypotheses": hypotheses,
+                "symptom_question": (
+                    None
+                    if confirmed
+                    else knowledge.symptom_question
+                ),
+            },
+        )
+
     def _build_assessment(
         self,
         observation: PestObservation,
@@ -317,6 +398,7 @@ class DefaultPestControlCapability(
         return PestAssessment(
             observation_id=observation.id,
             pest_type=hypothesis.name,
+            status=hypothesis.status,
             confidence=hypothesis.confidence,
             explanation=hypothesis.description,
             indicators=hypothesis.supporting_facts,

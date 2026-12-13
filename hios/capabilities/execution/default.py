@@ -41,6 +41,7 @@ class DefaultExecutor(Executor):
 
         if task_name in {
             "Ask Investigation Question",
+            "Ask Symptom Question",
             "Gather more information",
         }:
             return ActionType.USER_INPUT

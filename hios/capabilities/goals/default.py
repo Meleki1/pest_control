@@ -17,6 +17,16 @@ class DefaultGoalGenerator(GoalGenerator):
 
         goals: dict[str, Goal] = {}
 
+        symptom_question = (understanding.symptom_question or "").strip()
+        if symptom_question:
+            goals["ask_symptom"] = Goal(
+                id="ask_symptom",
+                name="Ask about other signs",
+                description=symptom_question,
+                priority=GoalPriority.HIGH,
+                source_hypothesis=None,
+            )
+
         for unknown in understanding.unknowns:
             goal = Goal(
                 id="investigate_issue",
@@ -43,7 +53,7 @@ class DefaultGoalGenerator(GoalGenerator):
                     priority=GoalPriority.CRITICAL,
                     source_hypothesis=hypothesis.id,
                 )
-            elif has_visual_evidence:
+            elif has_visual_evidence or symptom_question:
                 continue
             else:
                 goal = Goal(

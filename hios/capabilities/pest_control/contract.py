@@ -56,6 +56,8 @@ class PestControlRequest(
         default_factory=list,
     )
 
+    symptom_check_asked: bool = False
+
 
 class PestControlResult(
     CapabilityResult,
