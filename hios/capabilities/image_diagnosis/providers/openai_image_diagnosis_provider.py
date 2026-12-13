@@ -90,6 +90,11 @@ class OpenAIImageDiagnosisProvider(
         )
 
         parsed = response.output_parsed
+        if parsed is None:
+            return ImageDiagnosis(
+                findings=[],
+                overall_confidence=0.0,
+            )
 
         return ImageDiagnosis(
             findings=[

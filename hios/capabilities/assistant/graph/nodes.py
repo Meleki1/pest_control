@@ -521,14 +521,19 @@ def create_nodes(
 
         image = state.get("image")
 
-        if not image:
+        if not image or image_diagnosis_service is None:
             return {
-            "image_diagnosis": None,
-        }
+                "image_diagnosis": None,
+            }
 
-        diagnosis = await image_diagnosis_service.diagnose(
-            image=image,
-        )
+        try:
+            diagnosis = await image_diagnosis_service.diagnose(
+                image=image,
+            )
+        except Exception:
+            return {
+                "image_diagnosis": None,
+            }
 
         return {
             "image_diagnosis": diagnosis,

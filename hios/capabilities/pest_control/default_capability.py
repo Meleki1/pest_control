@@ -1,3 +1,5 @@
+import re
+
 from hios.runtime.context import RuntimeContext
 from hios.capabilities.execution.models.action import ActionType
 from hios.capabilities.knowledge.contract import (
@@ -521,9 +523,14 @@ def _photo_shows_matched_sign(knowledge, finding_text: str) -> bool:
 
     for item in getattr(knowledge, "evidence", None) or []:
         evaluation = getattr(item, "evaluation", None)
-        if evaluation is None or not evaluation.matched:
+        if evaluation is None or not getattr(evaluation, "matched", False):
             continue
-        for operand in evaluation.matched_operands:
-            if operand.lower() in lowered:
+        for operand in getattr(evaluation, "matched_operands", None) or []:
+            if not isinstance(operand, str) or not operand.strip():
+                continue
+            if re.search(
+                rf"\b{re.escape(operand.lower())}\b",
+                lowered,
+            ):
                 return True
     return False
