@@ -131,19 +131,43 @@ def extract_phone(message: str) -> str | None:
     return match.group(0).strip()
 
 
+_STREET_MARKERS = (
+    "street",
+    "st ",
+    " road",
+    " rd",
+    " avenue",
+    " ave",
+    " lane",
+    " drive",
+    " dr",
+)
+
+
 def extract_address(message: str) -> str | None:
     normalized = _normalize(message)
     for prefix in (
-        "address:",
-        "address is ",
         "service address:",
         "service address is ",
+        "address:",
+        "address is ",
+        "address to ",
     ):
         if prefix in normalized:
             start = normalized.index(prefix) + len(prefix)
             fragment = message[start:].strip()
             if fragment:
                 return fragment.split("\n", maxsplit=1)[0].strip()
+
+    for line in message.splitlines():
+        cleaned = _EMAIL.sub(" ", line)
+        cleaned = _PHONE.sub(" ", cleaned)
+        cleaned = " ".join(cleaned.split()).strip(" ,.-")
+        if not cleaned:
+            continue
+        lowered = f" {cleaned.lower()} "
+        if any(marker in lowered for marker in _STREET_MARKERS):
+            return cleaned
     return None
 
 

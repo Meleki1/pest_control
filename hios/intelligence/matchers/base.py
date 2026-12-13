@@ -15,8 +15,3 @@ class ConditionEvaluator(ABC):
         text: str,
     ) -> bool:
         raise NotImplementedError
-
-
-"""
-about the address that didnt update, for first time it shouldnt say i have this address on file. its only when the user has sent it address it should say it has the address in file.
-"""

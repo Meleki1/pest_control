@@ -29,14 +29,17 @@ from hios.capabilities.execution.models.action import Action, ActionType
 from hios.capabilities.planning.models.plan import Plan
 from hios.capabilities.planning.models.task import Task
 from hios.capabilities.goals.models.priority import GoalPriority
+from hios.capabilities.execution.contract import ExecutionResult
 from hios.capabilities.execution.models.execution import Execution
 from hios.capabilities.decision.models.decision import Decision
 from hios.capabilities.assistant.response.assistant_action_response_builder import AssistantActionResponseBuilder
 from hios.capabilities.image_diagnosis.models.image_diagnosis import ImageDiagnosis
+from hios.capabilities.pest_control.models.assessment import PestAssessment
 from hios.capabilities.pest_control.referral.models import (
     PestControlReferralState,
     PestReferralPhase,
 )
+from hios.capabilities.understanding.models.hypothesis import HypothesisStatus
 
 class FakeResponseGenerationService:
 
@@ -951,6 +954,120 @@ async def test_build_response_adds_yes_no_buttons_for_consent():
         {"id": "yes", "label": "Yes"},
         {"id": "no", "label": "No"},
     ]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_issue_moves_straight_to_referral():
+    response_service = FakeResponseGenerationService(
+        response=(
+            "This is a confirmed rodent infestation. "
+            "You should inspect the property and call a professional."
+        ),
+    )
+    nodes = create_nodes(
+        context_assembler=FakeHomeContextAssembler(),
+        router=FakeInteractionRouter(),
+        hios=FakeHIOS(),
+        intelligence_graph=FakeIntelligenceGraph(),
+        action_response_builder=AssistantActionResponseBuilder(),
+        response_generation_service=response_service,
+        interaction_understanding_service=(
+            FakeInteractionUnderstandingService()
+        ),
+    )
+
+    result = await nodes["build_response"](
+        HomeAssistantState(
+            subject_id="household-1",
+            home_id="home-1",
+            message="I saw scratching",
+            conversation_id="conversation-1",
+            domain=AssistantDomain.PEST_CONTROL,
+            assessment=PestAssessment(
+                observation_id="obs-1",
+                pest_type="Rodent Infestation",
+                status=HypothesisStatus.CONFIRMED,
+                explanation="Droppings and scratching in the kitchen.",
+            ),
+            safety_guidance=None,
+        )
+    )
+
+    response = result["response"]
+
+    assert "consent" in response.message.lower()
+    assert "inspect the property" not in response.message.lower()
+    assert response.metadata["reply_options"] == [
+        {"id": "yes", "label": "Yes"},
+        {"id": "no", "label": "No"},
+    ]
+    assert result["pest_referral"].phase == PestReferralPhase.AWAITING_CONSENT
+    assert response_service.received_state is None
+
+
+@pytest.mark.asyncio
+async def test_rule_question_replaces_a_model_written_sign_question():
+    nodes = create_nodes(
+        context_assembler=FakeHomeContextAssembler(),
+        router=FakeInteractionRouter(),
+        hios=FakeHIOS(),
+        intelligence_graph=FakeIntelligenceGraph(),
+        action_response_builder=AssistantActionResponseBuilder(),
+        response_generation_service=FakeResponseGenerationService(
+            response=(
+                "Finding droppings suggests possible rodent activity. "
+                "Can you share if you've noticed any other signs, "
+                "such as gnaw marks or noises at night?"
+            ),
+        ),
+        interaction_understanding_service=(
+            FakeInteractionUnderstandingService()
+        ),
+    )
+
+    execution = ExecutionResult(
+        execution=Execution(
+            decision=Decision(
+                plan=Plan(
+                    goal_id="ask_symptom",
+                    name="Ask About Other Signs",
+                    description="Ask the remaining signs.",
+                    priority=GoalPriority.HIGH,
+                    tasks=[],
+                ),
+                rationale="Need the other signs.",
+                score=1.0,
+            ),
+            actions=[
+                Action(
+                    name="Ask Symptom Question",
+                    description=(
+                        "Do you see scratching, odor, gnawing, "
+                        "or a rodent sighting?"
+                    ),
+                    action_type=ActionType.USER_INPUT,
+                )
+            ],
+        )
+    )
+
+    result = await nodes["build_response"](
+        HomeAssistantState(
+            subject_id="household-1",
+            home_id="home-1",
+            message="I found droppings in my kitchen",
+            conversation_id="conversation-1",
+            domain=AssistantDomain.PEST_CONTROL,
+            execution=execution,
+        )
+    )
+
+    message = result["response"].message
+    assert "gnaw marks" not in message.lower()
+    assert (
+        "Do you see scratching, odor, gnawing, or a rodent sighting?"
+        in message
+    )
 
 
 """@pytest.mark.asyncio

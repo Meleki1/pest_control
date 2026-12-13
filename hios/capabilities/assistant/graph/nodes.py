@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from hios.core.events.base_event import BaseEvent
 from hios.capabilities.assistant.context.home_context_assembler import HomeContextAssembler
 from hios.capabilities.assistant.graph.state import HomeAssistantState
@@ -18,7 +19,16 @@ from hios.capabilities.assistant.services.interaction_understanding import Assis
 from hios.capabilities.assistant.models.interaction_routing import InteractionRoutingRequest
 from langchain_core.messages import HumanMessage, AIMessage
 from hios.capabilities.execution.models.action import ActionType
-from hios.capabilities.pest_control.referral.models import PestReferralPhase
+from hios.capabilities.pest_control.referral.models import (
+    PestControlReferralState,
+    PestReferralPhase,
+)
+from hios.capabilities.pest_control.referral.handler import (
+    _consent_prompt,
+    _current_referral,
+    _issue_is_confirmed,
+    _start_referral,
+)
 from hios.capabilities.pest_control.referral.message_parsing import (
     without_denied_signs,
 )
@@ -28,6 +38,44 @@ from hios.capabilities.assistant.response.safety_guidance_append import (
 
 
 _PHOTO_PLACEHOLDER = "I've attached a photo of the issue."
+
+_EXTRA_SIGN_QUESTION = re.compile(
+    r"[^.?\n]*\b(?:can you|could you|have you|did you|do you)\b"
+    r"[^.?\n]*\b(?:sign|notice|noticed|seen|see|gnaw|odor|scratch)"
+    r"[^.?\n]*\?\s*",
+    re.IGNORECASE,
+)
+
+
+def _strip_extra_sign_questions(message: str) -> str:
+    """Drop a model-written sign question when the rule question is appended."""
+
+    stripped = _EXTRA_SIGN_QUESTION.sub("", message)
+    stripped = re.sub(r"\n{3,}", "\n\n", stripped)
+    return stripped.strip()
+
+
+def _referral_for_confirmed_issue(
+    state: HomeAssistantState,
+    referral_message: str | None,
+    replace_referral: bool,
+) -> tuple[PestControlReferralState, str | None, bool]:
+    """Start partner consent once the issue is actually confirmed."""
+
+    referral = _current_referral(state)
+    if referral_message or referral.phase != PestReferralPhase.INACTIVE:
+        return referral, referral_message, replace_referral
+
+    assessment = state.get("assessment")
+    if not _issue_is_confirmed(assessment):
+        return referral, referral_message, replace_referral
+
+    referral = _start_referral(
+        referral,
+        assessment=assessment,
+        state=state,
+    )
+    return referral, _consent_prompt(referral), True
 
 
 def _carried_report(state: HomeAssistantState) -> str | None:
@@ -294,6 +342,13 @@ def create_nodes(
             "pest_referral_replace_response",
             False,
         )
+        referral, referral_message, replace_referral = (
+            _referral_for_confirmed_issue(
+                state,
+                referral_message,
+                replace_referral,
+            )
+        )
 
         if referral_message and replace_referral:
             message = referral_message
@@ -301,6 +356,8 @@ def create_nodes(
             message = await response_generation_service.generate(
                 state=state,
             )
+            if symptom_question:
+                message = _strip_extra_sign_questions(message)
             if referral_message:
                 message = (
                     f"{message}\n\n{referral_message}"
@@ -313,20 +370,23 @@ def create_nodes(
             "communicated_safety_guidance",
             [],
         )
-        message, appended_guidance = append_safety_guidance_to_message(
-            message,
-            state.get("safety_guidance"),
-            communicated_guidance=previously_communicated,
-        )
+        appended_guidance: list[str] = []
+        if not replace_referral:
+            message, appended_guidance = append_safety_guidance_to_message(
+                message,
+                state.get("safety_guidance"),
+                communicated_guidance=previously_communicated,
+            )
 
-        message = _append_photo_request(
-            message,
-            symptom_question,
-        )
-        message = _append_photo_request(
-            message,
-            photo_request,
-        )
+        if not replace_referral:
+            message = _append_photo_request(
+                message,
+                symptom_question,
+            )
+            message = _append_photo_request(
+                message,
+                photo_request,
+            )
 
         domain = state.get("domain")
 
@@ -338,7 +398,9 @@ def create_nodes(
 
         metadata = {}
 
-        if symptom_question is not None:
+        if replace_referral:
+            pass
+        elif symptom_question is not None:
             metadata = {
                 "action_type": ActionType.USER_INPUT.value,
                 "requires_user_input": True,
@@ -353,7 +415,7 @@ def create_nodes(
                 "requires_user_input": True,
             }
 
-        pest_referral = state.get("pest_referral")
+        pest_referral = referral
         if pest_referral is not None and pest_referral.phase not in {
             PestReferralPhase.INACTIVE,
             PestReferralPhase.SUBMITTED,
@@ -395,6 +457,18 @@ def create_nodes(
 
         if symptom_question:
             build_result["symptom_check_asked"] = True
+
+        prior_referral = state.get("pest_referral")
+        if (
+            referral.phase == PestReferralPhase.AWAITING_CONSENT
+            and (
+                prior_referral is None
+                or prior_referral.phase != PestReferralPhase.AWAITING_CONSENT
+            )
+        ):
+            build_result["pest_referral"] = referral
+            build_result["pest_referral_message"] = referral_message
+            build_result["pest_referral_replace_response"] = True
 
         return build_result
 

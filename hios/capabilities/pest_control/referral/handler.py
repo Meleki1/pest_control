@@ -11,7 +11,6 @@ from hios.capabilities.pest_control.referral.contact_form_submitter import (
     PestControlContactFormSubmitter,
 )
 from hios.capabilities.pest_control.referral.message_parsing import (
-    _contact_segments,
     extract_address,
     extract_email,
     extract_name,
@@ -78,7 +77,7 @@ class PestControlReferralHandler:
             return PestControlReferralTurnResult(
                 referral=referral,
                 assistant_message=_consent_prompt(referral),
-                replace_assistant_response=False,
+                replace_assistant_response=True,
             )
 
         message = state.get("message", "")
@@ -141,15 +140,11 @@ class PestControlReferralHandler:
                 replace_assistant_response=True,
             )
 
-        contact = _prefill_contact_from_home(
-            referral.contact,
-            state=state,
-        )
         referral = referral.model_copy(
             update={
                 "consent_granted": True,
                 "phase": PestReferralPhase.AWAITING_CONTACT_DETAILS,
-                "contact": contact,
+                "contact": referral.contact,
             },
         )
 
@@ -183,10 +178,6 @@ class PestControlReferralHandler:
         address = extract_address(message)
         if address:
             contact_updates["address"] = address
-        elif _looks_like_address_update(message, contact):
-            address_candidate = _address_from_contact_message(message)
-            if address_candidate:
-                contact_updates["address"] = address_candidate
 
         if contact_updates:
             contact = contact.model_copy(update=contact_updates)
@@ -225,6 +216,22 @@ class PestControlReferralHandler:
         state: HomeAssistantState,
     ) -> PestControlReferralTurnResult:
         if not is_submit_confirmation(message):
+            address = extract_address(message)
+            if address:
+                contact = referral.contact.model_copy(
+                    update={"address": address},
+                )
+                referral = referral.model_copy(
+                    update={"contact": contact},
+                )
+                return PestControlReferralTurnResult(
+                    referral=referral,
+                    assistant_message=(
+                        "Updated the address.\n\n"
+                        + _submit_confirmation_prompt(referral)
+                    ),
+                    replace_assistant_response=True,
+                )
             return PestControlReferralTurnResult(
                 referral=referral,
                 assistant_message=(
@@ -298,27 +305,38 @@ def _current_referral(
 
 
 def _issue_is_confirmed(
-    assessment: PestAssessment | None,
+    assessment: PestAssessment | dict | None,
 ) -> bool:
-    return (
-        assessment is not None
-        and assessment.status == HypothesisStatus.CONFIRMED
-    )
+    status = _assessment_field(assessment, "status")
+    if status is None:
+        return False
+    value = status.value if hasattr(status, "value") else str(status)
+    return value == HypothesisStatus.CONFIRMED.value
+
+
+def _assessment_field(assessment, name: str, default=None):
+    if assessment is None:
+        return default
+    if isinstance(assessment, dict):
+        return assessment.get(name, default)
+    return getattr(assessment, name, default)
 
 
 def _start_referral(
     referral: PestControlReferralState,
     *,
-    assessment: PestAssessment,
+    assessment: PestAssessment | dict,
     state: HomeAssistantState,
 ) -> PestControlReferralState:
-    problem = assessment.explanation or assessment.pest_type or ""
-    if assessment.pest_type and assessment.pest_type not in problem:
-        problem = f"{assessment.pest_type}: {problem}".strip()
+    pest_type = _assessment_field(assessment, "pest_type") or ""
+    explanation = _assessment_field(assessment, "explanation") or ""
+    problem = explanation or pest_type
+    if pest_type and pest_type not in problem:
+        problem = f"{pest_type}: {problem}".strip()
 
     return referral.model_copy(
         update={
-            "issue_id": assessment.id,
+            "issue_id": _assessment_field(assessment, "id"),
             "confirmed_problem": problem.strip(),
             "urgency": _derive_urgency(state, assessment),
             "phase": PestReferralPhase.AWAITING_CONSENT,
@@ -330,44 +348,26 @@ def _derive_urgency(
     state: HomeAssistantState,
     assessment: PestAssessment,
 ) -> str:
-    if assessment.severity:
-        return assessment.severity
+    severity = _assessment_field(assessment, "severity")
+    if severity:
+        return severity
 
     risk = state.get("risk")
-    if risk is not None and risk.risks:
-        levels = [entry.level for entry in risk.risks]
+    risks = None
+    if isinstance(risk, dict):
+        risks = risk.get("risks")
+    elif risk is not None:
+        risks = getattr(risk, "risks", None)
+    if risks:
+        levels = [
+            entry.get("level") if isinstance(entry, dict) else entry.level
+            for entry in risks
+        ]
         if RiskLevel.HIGH in levels:
             return "high"
         if RiskLevel.MEDIUM in levels:
             return "medium"
     return "medium"
-
-
-def _prefill_contact_from_home(
-    contact: PestControlClientContact,
-    *,
-    state: HomeAssistantState,
-) -> PestControlClientContact:
-    context = state.get("context")
-    if context is None:
-        return contact
-
-    information = context.information
-    address_parts = [
-        part
-        for part in (
-            information.address,
-            information.city,
-            information.postcode,
-            information.country,
-        )
-        if part
-    ]
-    if address_parts:
-        return contact.model_copy(
-            update={"address": ", ".join(address_parts)},
-        )
-    return contact
 
 
 def _missing_contact_fields(
@@ -437,61 +437,3 @@ def _submit_confirmation_prompt(
     )
 
 
-def _address_from_contact_message(
-    message: str,
-) -> str | None:
-    explicit = extract_address(message)
-    if explicit:
-        return explicit
-
-    segments = _contact_segments(message)
-    if len(segments) <= 1:
-        return message.strip() or None
-
-    for segment in reversed(segments):
-        if extract_email(segment) or extract_phone(segment):
-            continue
-        lowered = segment.lower()
-        if any(
-            marker in lowered
-            for marker in (
-                "street",
-                "st ",
-                " road",
-                " rd",
-                " avenue",
-                " ave",
-                " lane",
-                " drive",
-                " dr",
-            )
-        ):
-            return segment
-
-    return None
-
-
-def _looks_like_address_update(
-    message: str,
-    contact: PestControlClientContact,
-) -> bool:
-    lowered = message.lower()
-    if extract_email(message) or extract_phone(message):
-        return False
-    if contact.address and contact.address.lower() in lowered:
-        return True
-    if _address_from_contact_message(message):
-        return True
-
-    street_markers = (
-        "street",
-        "st ",
-        " road",
-        " rd",
-        " avenue",
-        " ave",
-        " lane",
-        " drive",
-        " dr",
-    )
-    return any(marker in lowered for marker in street_markers)
