@@ -30,6 +30,7 @@ from hios.capabilities.pest_control.referral.handler import (
     _start_referral,
 )
 from hios.capabilities.pest_control.referral.message_parsing import (
+    is_referral_request,
     without_denied_signs,
 )
 from hios.capabilities.assistant.response.safety_guidance_append import (
@@ -239,25 +240,41 @@ def create_nodes(
                 previous_domain=previous_domain,
             ),
         )
-        if (
+        chosen = getattr(routing, "domain", routing)
+        message = state.get("message") or ""
+        pest_thread = (
             previous_domain == AssistantDomain.PEST_CONTROL
-            and routing.domain != AssistantDomain.PEST_CONTROL
+            or state.get("assessment") is not None
+        )
+        keep_for_referral = (
+            pest_thread and is_referral_request(message)
+        )
+        if (
+            pest_thread
+            and chosen != AssistantDomain.PEST_CONTROL
             and (
                 state.get("image") is not None
-                or _short_pest_follow_up(state.get("message") or "")
+                or _short_pest_follow_up(message)
+                or keep_for_referral
             )
         ):
-            routing = routing.model_copy(
-                update={
-                    "domain": AssistantDomain.PEST_CONTROL,
-                    "reason": (
-                        "Short follow-up kept in the pest conversation."
-                    ),
-                },
+            reason = (
+                "Referral request kept in the pest conversation."
+                if keep_for_referral
+                else "Short follow-up kept in the pest conversation."
             )
+            if hasattr(routing, "model_copy"):
+                routing = routing.model_copy(
+                    update={
+                        "domain": AssistantDomain.PEST_CONTROL,
+                        "reason": reason,
+                    },
+                )
+            else:
+                chosen = AssistantDomain.PEST_CONTROL
 
         return {
-            "domain": routing.domain,
+            "domain": getattr(routing, "domain", chosen),
             "routing": routing,
         }
 

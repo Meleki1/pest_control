@@ -17,6 +17,7 @@ from hios.capabilities.pest_control.referral.message_parsing import (
     extract_phone,
     is_affirmative,
     is_negative,
+    is_referral_request,
     is_submit_confirmation,
 )
 from hios.capabilities.pest_control.referral.models import (
@@ -65,7 +66,13 @@ class PestControlReferralHandler:
             )
 
         if referral.phase == PestReferralPhase.INACTIVE:
-            if not _issue_is_confirmed(assessment):
+            asked_for_referral = is_referral_request(
+                state.get("message", ""),
+            )
+            confirmed = _issue_is_confirmed(assessment)
+            if assessment is None or not (
+                confirmed or asked_for_referral
+            ):
                 return PestControlReferralTurnResult(
                     referral=referral,
                 )
@@ -76,7 +83,10 @@ class PestControlReferralHandler:
             )
             return PestControlReferralTurnResult(
                 referral=referral,
-                assistant_message=_consent_prompt(referral),
+                assistant_message=_consent_prompt(
+                    referral,
+                    confirmed=confirmed,
+                ),
                 replace_assistant_response=True,
             )
 
@@ -387,16 +397,22 @@ def _missing_contact_fields(
 
 def _consent_prompt(
     referral: PestControlReferralState,
+    *,
+    confirmed: bool = True,
 ) -> str:
+    if confirmed:
+        opening = "We've confirmed the issue"
+    else:
+        opening = "You asked me to refer this issue"
     return (
-        "We've confirmed the issue"
+        opening
         + (
             f" ({referral.confirmed_problem})"
             if referral.confirmed_problem
             else ""
         )
         + ". I can reach out to a pest control partner through "
-        "their contact form with your details, the confirmed "
+        "their contact form with your details, the "
         f"problem, and urgency ({referral.urgency}).\n\n"
         "Do you consent to me sharing your name, address, email, "
         "and phone for that purpose? Tap Yes or No below."

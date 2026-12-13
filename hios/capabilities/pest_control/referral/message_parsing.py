@@ -110,6 +110,27 @@ def without_denied_signs(text: str) -> str:
     return "\n".join(kept)
 
 
+_REFERRAL_REQUEST = re.compile(
+    r"\brefer(?:ral)?\b"
+    r"|\b(?:agent|expert|inspector|technician|specialist|professional)\b"
+    r".{0,48}\b(?:inspect|inspection|treatment)\b"
+    r"|\b(?:inspect|inspection)\b.{0,48}\b"
+    r"(?:agent|expert|inspector|technician|specialist|professional)\b"
+    r"|\bsend\s+(?:someone|an?\s+"
+    r"(?:agent|expert|technician|inspector))\b",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def is_referral_request(message: str) -> bool:
+    """True when the user asks to be sent to a pest professional."""
+
+    text = _normalize(message)
+    if not text:
+        return False
+    return _REFERRAL_REQUEST.search(text) is not None
+
+
 def is_submit_confirmation(message: str) -> bool:
     normalized = _normalize(message)
     if normalized in _SUBMIT_CONFIRM:

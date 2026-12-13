@@ -78,6 +78,7 @@ from hios.capabilities.safety.contract.result import SafetyGuidanceResult
 from hios.capabilities.pest_control.referral.message_parsing import (
     is_affirmative,
     is_negative,
+    is_referral_request,
     is_submit_confirmation,
     without_denied_signs,
 )
@@ -510,6 +511,8 @@ def _message_reopens_sign_question(message: str) -> bool:
 
     text = (message or "").strip()
     if not text or text == _PHOTO_PLACEHOLDER:
+        return False
+    if is_referral_request(text):
         return False
     return bool(without_denied_signs(text).strip())
 
