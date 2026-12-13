@@ -106,17 +106,45 @@ def _symptom_question_from_goals(
     return None
 
 
+def _earlier_user_report(state: HomeAssistantState) -> str | None:
+    """Use earlier user messages when the saved observation is missing."""
+
+    current = (state.get("message") or "").strip()
+    lines: list[str] = []
+    for message in state.get("messages") or []:
+        if getattr(message, "type", None) != "human":
+            continue
+        content = getattr(message, "content", "")
+        if not isinstance(content, str):
+            continue
+        text = content.strip()
+        if text:
+            lines.append(text)
+    if lines and current and lines[-1] == current:
+        lines = lines[:-1]
+    report = "\n".join(lines).strip()
+    return report or None
+
+
+def _short_pest_follow_up(message: str) -> bool:
+    text = " ".join((message or "").split())
+    if not text:
+        return False
+    return len(text.split()) <= 12
+
+
 def _carried_report(state: HomeAssistantState) -> str | None:
     """Keep earlier signs so a later answer can complete a rule."""
 
     prior = state.get("observation")
-    if prior is None:
-        return None
-
+    description = None
     if isinstance(prior, dict):
         description = prior.get("description")
-    else:
+    elif prior is not None:
         description = getattr(prior, "description", None)
+
+    if not isinstance(description, str) or not description.strip():
+        description = _earlier_user_report(state)
 
     if not isinstance(description, str) or not description.strip():
         return None
@@ -203,13 +231,30 @@ def create_nodes(
         state: HomeAssistantState,
     ) -> dict:
 
+        previous_domain = state.get("domain")
         routing = await router.route(
             InteractionRoutingRequest(
                 message=state["message"],
                 has_image=state.get("image") is not None,
-                previous_domain=state.get("domain"),
+                previous_domain=previous_domain,
             ),
         )
+        if (
+            previous_domain == AssistantDomain.PEST_CONTROL
+            and routing.domain != AssistantDomain.PEST_CONTROL
+            and (
+                state.get("image") is not None
+                or _short_pest_follow_up(state.get("message") or "")
+            )
+        ):
+            routing = routing.model_copy(
+                update={
+                    "domain": AssistantDomain.PEST_CONTROL,
+                    "reason": (
+                        "Short follow-up kept in the pest conversation."
+                    ),
+                },
+            )
 
         return {
             "domain": routing.domain,
