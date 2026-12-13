@@ -78,6 +78,34 @@ def _referral_for_confirmed_issue(
     return referral, _consent_prompt(referral), True
 
 
+def _symptom_question_from_goals(
+    state: HomeAssistantState,
+) -> str | None:
+    """Use the sign question even if another plan was selected."""
+
+    goals = state.get("goals")
+    if goals is None:
+        return None
+
+    items = getattr(goals, "goals", None)
+    if items is None and isinstance(goals, dict):
+        items = goals.get("goals")
+    if not items:
+        return None
+
+    for goal in items:
+        goal_id = getattr(goal, "id", None)
+        description = getattr(goal, "description", None)
+        if isinstance(goal, dict):
+            goal_id = goal.get("id")
+            description = goal.get("description")
+        if goal_id == "ask_symptom" and isinstance(description, str):
+            question = description.strip()
+            if question:
+                return question
+    return None
+
+
 def _carried_report(state: HomeAssistantState) -> str | None:
     """Keep earlier signs so a later answer can complete a rule."""
 
@@ -326,6 +354,7 @@ def create_nodes(
             action_response_builder.build_symptom_question(
                 actions=actions,
             )
+            or _symptom_question_from_goals(state)
         )
         photo_request = None
         if symptom_question is None:

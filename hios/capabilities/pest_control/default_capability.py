@@ -77,7 +77,10 @@ from hios.capabilities.pest_control.referral.message_parsing import (
     is_affirmative,
     is_negative,
     is_submit_confirmation,
+    without_denied_signs,
 )
+
+_PHOTO_PLACEHOLDER = "I've attached a photo of the issue."
 
 
 class DefaultPestControlCapability(
@@ -130,6 +133,9 @@ class DefaultPestControlCapability(
             request.observation
             or request.message
         )
+        symptom_check_asked = request.symptom_check_asked
+        if _message_reopens_sign_question(request.message):
+            symptom_check_asked = False
 
         observation = PestObservation(
             subject_id=request.subject_id,
@@ -149,7 +155,7 @@ class DefaultPestControlCapability(
                 KnowledgeRequest(
                     observation=observation.description,
                     evidence=observation.evidence,
-                    symptom_check_asked=request.symptom_check_asked,
+                    symptom_check_asked=symptom_check_asked,
                 ),
                 context,
             )
@@ -165,10 +171,18 @@ class DefaultPestControlCapability(
                 context,
             )
         )
+        finding_text = ""
+        if request.image_diagnosis is not None:
+            finding_text = "\n".join(
+                finding.description
+                for finding in request.image_diagnosis.findings
+                if finding.description
+            )
         understanding_result = self._align_understanding(
             understanding_result,
             knowledge_result,
             image_present=request.image_diagnosis is not None,
+            finding_text=finding_text,
         )
 
         safety_guidance_result = SafetyGuidanceResult(
@@ -312,24 +326,29 @@ class DefaultPestControlCapability(
         knowledge,
         *,
         image_present: bool,
+        finding_text: str = "",
     ) -> UnderstandingResult:
-        """Confirm only from a severe rule or a fitting photo.
+        """Confirm only from a severe rule or a photo of the sign.
 
         A single reported sign stays suspected. The model may still
         mark it confirmed; that is put back to suspected unless a
-        high-confidence rule matched, or a photo is present and the
-        model judged the description a fit.
+        high-confidence rule matched, or the photo itself shows a
+        sign from that rule.
         """
 
         high_confidence = any(
             "high confidence" in fact.lower()
             for fact in knowledge.facts
         )
+        photo_supports = _photo_shows_matched_sign(
+            knowledge,
+            finding_text,
+        )
         hypotheses = []
 
         for hypothesis in understanding.hypotheses:
             status = hypothesis.status
-            if high_confidence:
+            if high_confidence or photo_supports:
                 status = HypothesisStatus.CONFIRMED
             elif not image_present and status == HypothesisStatus.CONFIRMED:
                 status = HypothesisStatus.SUSPECTED
@@ -340,7 +359,7 @@ class DefaultPestControlCapability(
                 )
             hypotheses.append(hypothesis)
 
-        if high_confidence and not hypotheses:
+        if (high_confidence or photo_supports) and not hypotheses:
             supporting = [
                 fact
                 for fact in knowledge.facts
@@ -482,3 +501,29 @@ class DefaultPestControlCapability(
             return True
 
         return len(normalized.split()) >= 3
+
+
+def _message_reopens_sign_question(message: str) -> bool:
+    """A new sign report asks again. A denial or a photo does not."""
+
+    text = (message or "").strip()
+    if not text or text == _PHOTO_PLACEHOLDER:
+        return False
+    return bool(without_denied_signs(text).strip())
+
+
+def _photo_shows_matched_sign(knowledge, finding_text: str) -> bool:
+    """True when the photo description itself contains a matched sign."""
+
+    lowered = (finding_text or "").lower()
+    if not lowered.strip():
+        return False
+
+    for item in getattr(knowledge, "evidence", None) or []:
+        evaluation = getattr(item, "evaluation", None)
+        if evaluation is None or not evaluation.matched:
+            continue
+        for operand in evaluation.matched_operands:
+            if operand.lower() in lowered:
+                return True
+    return False
