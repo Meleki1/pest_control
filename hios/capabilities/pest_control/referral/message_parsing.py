@@ -49,6 +49,13 @@ def _normalize(text: str) -> str:
     return " ".join(text.strip().lower().split())
 
 
+def is_bare_affirmative(message: str) -> bool:
+    """True when the whole message is just an agreement."""
+
+    normalized = _normalize(message).strip(" .!")
+    return normalized in _AFFIRMATIVE
+
+
 def is_affirmative(message: str) -> bool:
     normalized = _normalize(message)
     if normalized in _AFFIRMATIVE:

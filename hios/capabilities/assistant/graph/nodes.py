@@ -24,12 +24,14 @@ from hios.capabilities.pest_control.referral.models import (
     PestReferralPhase,
 )
 from hios.capabilities.pest_control.referral.handler import (
+    _assistant_offered_referral,
     _consent_prompt,
     _current_referral,
     _issue_is_confirmed,
     _start_referral,
 )
 from hios.capabilities.pest_control.referral.message_parsing import (
+    is_bare_affirmative,
     is_referral_request,
     without_denied_signs,
 )
@@ -242,12 +244,18 @@ def create_nodes(
         )
         chosen = getattr(routing, "domain", routing)
         message = state.get("message") or ""
+        agreeing_to_referral = (
+            is_bare_affirmative(message)
+            and _assistant_offered_referral(state)
+        )
         pest_thread = (
             previous_domain == AssistantDomain.PEST_CONTROL
             or state.get("assessment") is not None
+            or is_referral_request(message)
+            or agreeing_to_referral
         )
         keep_for_referral = (
-            pest_thread and is_referral_request(message)
+            is_referral_request(message) or agreeing_to_referral
         )
         if (
             pest_thread

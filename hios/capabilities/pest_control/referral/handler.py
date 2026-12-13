@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 import webbrowser
 from dataclasses import dataclass
 
@@ -16,6 +17,7 @@ from hios.capabilities.pest_control.referral.message_parsing import (
     extract_name,
     extract_phone,
     is_affirmative,
+    is_bare_affirmative,
     is_negative,
     is_referral_request,
     is_submit_confirmation,
@@ -66,12 +68,15 @@ class PestControlReferralHandler:
             )
 
         if referral.phase == PestReferralPhase.INACTIVE:
-            asked_for_referral = is_referral_request(
-                state.get("message", ""),
+            message = state.get("message", "")
+            asked_for_referral = is_referral_request(message)
+            agreed_to_offer = (
+                is_bare_affirmative(message)
+                and _assistant_offered_referral(state)
             )
             confirmed = _issue_is_confirmed(assessment)
-            if assessment is None or not (
-                confirmed or asked_for_referral
+            if not (
+                confirmed or asked_for_referral or agreed_to_offer
             ):
                 return PestControlReferralTurnResult(
                     referral=referral,
@@ -81,6 +86,22 @@ class PestControlReferralHandler:
                 assessment=assessment,
                 state=state,
             )
+            if agreed_to_offer:
+                referral = referral.model_copy(
+                    update={
+                        "consent_granted": True,
+                        "phase": (
+                            PestReferralPhase.AWAITING_CONTACT_DETAILS
+                        ),
+                    },
+                )
+                return PestControlReferralTurnResult(
+                    referral=referral,
+                    assistant_message=_contact_details_prompt(
+                        referral,
+                    ),
+                    replace_assistant_response=True,
+                )
             return PestControlReferralTurnResult(
                 referral=referral,
                 assistant_message=_consent_prompt(
@@ -332,10 +353,55 @@ def _assessment_field(assessment, name: str, default=None):
     return getattr(assessment, name, default)
 
 
+_REFERRAL_OFFER = re.compile(
+    r"would you like(?: me)? to (?:proceed|refer)"
+    r"|do you consent|tap yes or no",
+    re.IGNORECASE,
+)
+
+
+def _assistant_offered_referral(
+    state: HomeAssistantState,
+) -> bool:
+    """True when the last assistant reply already offered a referral."""
+
+    for message in reversed(state.get("messages") or []):
+        if getattr(message, "type", None) != "ai":
+            continue
+        content = getattr(message, "content", "")
+        if not isinstance(content, str):
+            return False
+        return _REFERRAL_OFFER.search(content) is not None
+    return False
+
+
+def _problem_from_conversation(
+    state: HomeAssistantState,
+) -> str:
+    lines: list[str] = []
+    for message in state.get("messages") or []:
+        if getattr(message, "type", None) != "human":
+            continue
+        content = getattr(message, "content", "")
+        if not isinstance(content, str):
+            continue
+        text = content.strip()
+        if (
+            not text
+            or is_referral_request(text)
+            or is_bare_affirmative(text)
+        ):
+            continue
+        lines.append(text)
+    if not lines:
+        return "pest issue reported in this conversation"
+    return "\n".join(lines[-3:])
+
+
 def _start_referral(
     referral: PestControlReferralState,
     *,
-    assessment: PestAssessment | dict,
+    assessment: PestAssessment | dict | None,
     state: HomeAssistantState,
 ) -> PestControlReferralState:
     pest_type = _assessment_field(assessment, "pest_type") or ""
@@ -343,6 +409,8 @@ def _start_referral(
     problem = explanation or pest_type
     if pest_type and pest_type not in problem:
         problem = f"{pest_type}: {problem}".strip()
+    if not problem.strip():
+        problem = _problem_from_conversation(state)
 
     return referral.model_copy(
         update={
