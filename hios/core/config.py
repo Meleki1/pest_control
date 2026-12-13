@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     image_diagnosis_model: str = (
-        "gpt-5"
+        "gpt-6.2-sol"
     )
 
     model_config = SettingsConfigDict(
