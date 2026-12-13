@@ -35,8 +35,9 @@ _LEAKED_PHOTO_REQUEST_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\s*(?:could you (?:please )?)?(?:provide|send)(?: me)? "
-        r"(?:an )?(?:image|photo|picture)[^.!?]*[.!?]\s*",
+        r"\s*(?:please\s+)?(?:could you\s+(?:please\s+)?)?"
+        r"(?:provide|send)(?:\s+me)?\s+"
+        r"(?:an?\s+)?(?:image|photo|picture)[^.!?]*[.!?]\s*",
         re.IGNORECASE,
     ),
     re.compile(

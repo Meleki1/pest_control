@@ -24,6 +24,40 @@ from hios.capabilities.assistant.response.safety_guidance_append import (
 )
 
 
+_PHOTO_PLACEHOLDER = "I've attached a photo of the issue."
+
+
+def _carried_report(state: HomeAssistantState) -> str | None:
+    """Keep the earlier homeowner report when this turn is a photo."""
+
+    if state.get("image_diagnosis") is None:
+        return None
+
+    prior = state.get("observation")
+    if prior is None:
+        return None
+
+    if isinstance(prior, dict):
+        description = prior.get("description")
+    else:
+        description = getattr(prior, "description", None)
+
+    if not isinstance(description, str) or not description.strip():
+        return None
+
+    description = description.strip()
+    message = (state.get("message") or "").strip()
+
+    if (
+        not message
+        or message == _PHOTO_PLACEHOLDER
+        or message in description
+    ):
+        return description
+
+    return f"{description}\n{message}"
+
+
 def create_nodes(
     *,
     context_assembler: HomeContextAssembler,
@@ -144,6 +178,7 @@ def create_nodes(
                     subject_id=state["subject_id"],
                     home_id=state["home_id"],
                     message=state["message"],
+                    observation=_carried_report(state),
                     image_diagnosis=state.get(
                         "image_diagnosis"
                     ),

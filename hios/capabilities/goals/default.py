@@ -12,6 +12,7 @@ class DefaultGoalGenerator(GoalGenerator):
     def generate(
         self,
         understanding: UnderstandingResult,
+        has_visual_evidence: bool = False,
     ) -> list[Goal]:
 
         goals: dict[str, Goal] = {}
@@ -42,6 +43,8 @@ class DefaultGoalGenerator(GoalGenerator):
                     priority=GoalPriority.CRITICAL,
                     source_hypothesis=hypothesis.id,
                 )
+            elif has_visual_evidence:
+                continue
             else:
                 goal = Goal(
                     id=f"gather_evidence_{hypothesis.id}",

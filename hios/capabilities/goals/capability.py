@@ -34,6 +34,7 @@ class DefaultGoalCapability(GoalCapability):
 
         goals = self._generator.generate(
             request.understanding,
+            has_visual_evidence=request.has_visual_evidence,
         )
 
         return GoalResult(

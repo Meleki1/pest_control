@@ -26,12 +26,14 @@ class SpyGoalGenerator(DefaultGoalGenerator):
     def generate(
         self,
         understanding,
+        has_visual_evidence: bool = False,
     ):
 
         self.calls += 1
 
         return super().generate(
             understanding,
+            has_visual_evidence=has_visual_evidence,
         )
 
 @pytest.fixture

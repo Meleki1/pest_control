@@ -178,9 +178,17 @@ class DefaultPestControlCapability(
                 context,
             )
 
+        assessment = self._build_assessment(
+            observation,
+            understanding_result,
+        )
+
         goal_result = await self._goals.execute(
             GoalRequest(
                 understanding=understanding_result,
+                has_visual_evidence=(
+                    request.image_diagnosis is not None
+                ),
             ),
             context,
         )
@@ -212,6 +220,7 @@ class DefaultPestControlCapability(
         if not plan_result.plans:
             return PestControlResult(
                 observation=observation,
+                assessment=assessment,
                 safety_guidance=safety_guidance_result,
                 goals=goal_result,
                 plans=plan_result,
@@ -244,6 +253,7 @@ class DefaultPestControlCapability(
         ):
             return PestControlResult(
                 observation=observation,
+                assessment=assessment,
                 safety_guidance=safety_guidance_result,
                 goals=goal_result,
                 plans=plan_result,
@@ -273,29 +283,6 @@ class DefaultPestControlCapability(
             context,
         )
 
-        assessment = None
-
-        if understanding_result.hypotheses:
-
-            hypothesis = next(
-                (
-                    candidate
-                    for candidate in understanding_result.hypotheses
-                    if candidate.status == HypothesisStatus.CONFIRMED
-                ),
-                understanding_result.hypotheses[0],
-            )
-
-            assessment = PestAssessment(
-                observation_id=observation.id,
-                pest_type=hypothesis.name,
-                confidence=hypothesis.confidence,
-                explanation=hypothesis.description,
-                indicators=(
-                    hypothesis.supporting_facts
-                ),
-            )
-
         return PestControlResult(
             observation=observation,
             assessment=assessment,
@@ -307,6 +294,32 @@ class DefaultPestControlCapability(
             reflection=reflection_result,
             learning=learning_result,
             safety_guidance=safety_guidance_result,
+        )
+
+    def _build_assessment(
+        self,
+        observation: PestObservation,
+        understanding_result,
+    ) -> PestAssessment | None:
+
+        if not understanding_result.hypotheses:
+            return None
+
+        hypothesis = next(
+            (
+                candidate
+                for candidate in understanding_result.hypotheses
+                if candidate.status == HypothesisStatus.CONFIRMED
+            ),
+            understanding_result.hypotheses[0],
+        )
+
+        return PestAssessment(
+            observation_id=observation.id,
+            pest_type=hypothesis.name,
+            confidence=hypothesis.confidence,
+            explanation=hypothesis.description,
+            indicators=hypothesis.supporting_facts,
         )
 
     def _build_observation(

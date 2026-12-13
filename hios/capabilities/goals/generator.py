@@ -11,5 +11,6 @@ class GoalGenerator(ABC):
     def generate(
         self,
         understanding: UnderstandingResult,
+        has_visual_evidence: bool = False,
     ) -> list[Goal]:
         raise NotImplementedError
