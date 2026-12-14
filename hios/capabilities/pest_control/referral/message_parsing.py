@@ -49,33 +49,74 @@ def _normalize(text: str) -> str:
     return " ".join(text.strip().lower().split())
 
 
-def is_bare_affirmative(message: str) -> bool:
-    """True when the whole message is just an agreement."""
+_AGREEMENT = re.compile(
+    r"\b(?:yes|yeah|yep|yup|ya|sure|ok|okay|alright|agree[ds]?|"
+    r"proceed|absolutely|definitely|certainly|fine)\b"
+    r"|\bgo ahead\b"
+    r"|\bdo it\b"
+    r"|\blet'?s\b"
+    r"|\bof course\b"
+    r"|\bwhy not\b"
+    r"|\bi'?m in\b"
+    r"|\bgo for it\b"
+    r"|\bsounds good\b"
+    r"|\bthat works\b"
+    r"|\bworks for me\b"
+    r"|\bplease do\b",
+    re.IGNORECASE,
+)
 
-    normalized = _normalize(message).strip(" .!")
-    return normalized in _AFFIRMATIVE
+_PEST_SIGN = re.compile(
+    r"\b(?:droppings|scratch(?:ing)?|odor|odour|gnaw(?:ing)?|"
+    r"sighting|nest(?:ing)?|ants|roaches|cockroach|bedbugs|"
+    r"fleas|termites|wasps|spiders|ticks|silverfish)\b",
+    re.IGNORECASE,
+)
+
+_REFUSAL = re.compile(
+    r"\b(?:no|nope|nah|decline|cancel|don't|dont)\b"
+    r"|\bdo not\b|\bnot now\b|\bnot yet\b|\bno thanks\b",
+    re.IGNORECASE,
+)
 
 
-def is_affirmative(message: str) -> bool:
-    normalized = _normalize(message)
-    if normalized in _AFFIRMATIVE:
-        return True
-    return any(
-        phrase in normalized
-        for phrase in (
-            "yes",
-            "i agree",
-            "go ahead",
-            "please do",
-        )
-    )
+def _plain(message: str) -> str:
+    return _normalize(message).strip(" .!?,")
 
 
 def is_negative(message: str) -> bool:
-    normalized = _normalize(message)
-    if normalized in _NEGATIVE:
+    text = _plain(message)
+    if not text:
+        return False
+    if text in _NEGATIVE or text.startswith("no ") or text == "no":
         return True
-    return normalized.startswith("no ") or normalized == "no"
+    return len(text.split()) <= 6 and _REFUSAL.search(text) is not None
+
+
+def is_affirmative(message: str) -> bool:
+    """True when the reply is a go-ahead, in whatever short wording."""
+
+    text = _plain(message)
+    if not text or is_negative(message):
+        return False
+    if _AGREEMENT.search(text) is None:
+        return False
+    if len(text.split()) <= 3:
+        return True
+    if _NEGATION.search(text) and not _CONTRAST_SPLIT.search(text):
+        return False
+    return True
+
+
+def is_bare_affirmative(message: str) -> bool:
+    """True when the reply agrees and does not add a new pest report."""
+
+    text = _plain(message)
+    if not is_affirmative(text):
+        return False
+    if _PEST_SIGN.search(text):
+        return False
+    return len(text.split()) <= 8
 
 
 _CONTRAST_SPLIT = re.compile(

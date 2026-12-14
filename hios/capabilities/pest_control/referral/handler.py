@@ -72,7 +72,7 @@ class PestControlReferralHandler:
             asked_for_referral = is_referral_request(message)
             agreed_to_offer = (
                 is_bare_affirmative(message)
-                and _assistant_offered_referral(state)
+                and _thread_mentions_referral(state)
             )
             confirmed = _issue_is_confirmed(assessment)
             if not (
@@ -358,8 +358,10 @@ def _assessment_field(assessment, name: str, default=None):
 
 
 _REFERRAL_OFFER = re.compile(
-    r"would you like(?: me)? to (?:proceed|refer)"
-    r"|do you consent|tap yes or no",
+    r"would you like(?: me)? to (?:proceed|refer|do that|contact)"
+    r"|getting in touch"
+    r"|do you consent|tap yes or no"
+    r"|refer you to",
     re.IGNORECASE,
 )
 
@@ -367,8 +369,24 @@ _REFERRAL_OFFER = re.compile(
 def _message_kind(message: object) -> str:
     if isinstance(message, dict):
         kind = message.get("type") or message.get("role") or ""
-        return str(kind)
-    return str(getattr(message, "type", "") or "")
+        return str(kind).lower()
+    return str(getattr(message, "type", "") or "").lower()
+
+
+def _content_to_text(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                piece = block.get("text") or block.get("content") or ""
+                if isinstance(piece, str) and piece.strip():
+                    parts.append(piece)
+        return "\n".join(parts)
+    return ""
 
 
 def _message_text(message: object) -> str:
@@ -376,22 +394,53 @@ def _message_text(message: object) -> str:
         content = message.get("content")
         if content is None and isinstance(message.get("data"), dict):
             content = message["data"].get("content")
+        if content is None and isinstance(message.get("kwargs"), dict):
+            content = message["kwargs"].get("content")
     else:
         content = getattr(message, "content", "")
-    return content if isinstance(content, str) else ""
+    return _content_to_text(content)
+
+
+def _observation_text(state: HomeAssistantState) -> str:
+    prior = state.get("observation")
+    if isinstance(prior, dict):
+        description = prior.get("description")
+    else:
+        description = getattr(prior, "description", None)
+    return description if isinstance(description, str) else ""
+
+
+def _thread_mentions_referral(state: HomeAssistantState) -> bool:
+    """True when this chat already asked for or offered a referral.
+
+    A later "yes" is agreement. The saved observation counts too,
+    because the chat history is sometimes missing from messages.
+    """
+
+    current = (state.get("message") or "").strip()
+    texts = [
+        _message_text(message).strip()
+        for message in state.get("messages") or []
+    ]
+    observed = _observation_text(state).strip()
+    if observed:
+        texts.append(observed)
+    for text in texts:
+        if not text:
+            continue
+        if text == current and is_bare_affirmative(current):
+            continue
+        if is_referral_request(text) or _REFERRAL_OFFER.search(text):
+            return True
+    return False
 
 
 def _assistant_offered_referral(
     state: HomeAssistantState,
 ) -> bool:
-    """True when the last assistant reply already offered a referral."""
+    """True when the conversation already offered a referral."""
 
-    for message in reversed(state.get("messages") or []):
-        if _message_kind(message) not in {"ai", "assistant"}:
-            continue
-        content = _message_text(message)
-        return _REFERRAL_OFFER.search(content) is not None
-    return False
+    return _thread_mentions_referral(state)
 
 
 def _problem_from_conversation(
