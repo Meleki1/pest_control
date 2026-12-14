@@ -119,12 +119,18 @@ def without_denied_signs(text: str) -> str:
 
 _REFERRAL_REQUEST = re.compile(
     r"\brefer(?:ral)?\b"
-    r"|\b(?:agent|expert|inspector|technician|specialist|professional)\b"
-    r".{0,48}\b(?:inspect|inspection|treatment)\b"
+    r"|\b(?:send|get|need|want|book|schedule|arrange)\b.{0,48}\b"
+    r"(?:expert|agent|inspector|technician|specialist|professional|"
+    r"exterminator|inspection|inspect)\b"
+    r"|\b(?:expert|agent|inspector|technician|specialist|professional|"
+    r"exterminator)\b.{0,48}\b(?:inspect|inspection|treatment|come|visit)\b"
     r"|\b(?:inspect|inspection)\b.{0,48}\b"
-    r"(?:agent|expert|inspector|technician|specialist|professional)\b"
+    r"(?:expert|agent|inspector|technician|specialist|professional|"
+    r"exterminator)\b"
+    r"|\bpest control\b.{0,40}\b"
+    r"(?:company|service|expert|agent|professional|person)\b"
     r"|\bsend\s+(?:someone|an?\s+"
-    r"(?:agent|expert|technician|inspector))\b",
+    r"(?:agent|expert|technician|inspector|professional))\b",
     re.IGNORECASE | re.DOTALL,
 )
 

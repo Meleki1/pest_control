@@ -411,14 +411,46 @@ def create_nodes(
         state: HomeAssistantState,
     ) -> dict:
 
+        referral_message = state.get(
+            "pest_referral_message",
+        )
+        replace_referral = bool(
+            state.get("pest_referral_replace_response"),
+        )
+        referral = _current_referral(state)
+
+        if (
+            not replace_referral
+            and pest_referral_handler is not None
+        ):
+            turn = await pest_referral_handler.advance(
+                state=state,
+            )
+            referral = turn.referral
+            if (
+                turn.replace_assistant_response
+                and turn.assistant_message
+            ):
+                referral_message = turn.assistant_message
+                replace_referral = True
+
         execution_result = state.get("execution")
         actions = []
 
         if execution_result is not None:
-            execution = execution_result.execution
+            if isinstance(execution_result, dict):
+                execution = execution_result.get("execution")
+            else:
+                execution = getattr(
+                    execution_result,
+                    "execution",
+                    None,
+                )
 
-            if execution is not None:
-                actions = execution.actions
+            if isinstance(execution, dict):
+                actions = execution.get("actions") or []
+            elif execution is not None:
+                actions = getattr(execution, "actions", None) or []
 
         symptom_question = (
             action_response_builder.build_symptom_question(
@@ -434,20 +466,14 @@ def create_nodes(
                 )
             )
 
-        referral_message = state.get(
-            "pest_referral_message",
-        )
-        replace_referral = state.get(
-            "pest_referral_replace_response",
-            False,
-        )
-        referral, referral_message, replace_referral = (
-            _referral_for_confirmed_issue(
-                state,
-                referral_message,
-                replace_referral,
+        if not replace_referral:
+            referral, referral_message, replace_referral = (
+                _referral_for_confirmed_issue(
+                    state,
+                    referral_message,
+                    replace_referral,
+                )
             )
-        )
 
         if referral_message and replace_referral:
             message = referral_message
@@ -489,11 +515,9 @@ def create_nodes(
 
         domain = state.get("domain")
 
-        capability = (
-            domain.value
-            if domain is not None
-            else None
-        )
+        capability = getattr(domain, "value", None)
+        if capability is None and isinstance(domain, str):
+            capability = domain
 
         metadata = {}
 
@@ -557,14 +581,7 @@ def create_nodes(
         if symptom_question:
             build_result["symptom_check_asked"] = True
 
-        prior_referral = state.get("pest_referral")
-        if (
-            referral.phase == PestReferralPhase.AWAITING_CONSENT
-            and (
-                prior_referral is None
-                or prior_referral.phase != PestReferralPhase.AWAITING_CONSENT
-            )
-        ):
+        if replace_referral:
             build_result["pest_referral"] = referral
             build_result["pest_referral_message"] = referral_message
             build_result["pest_referral_replace_response"] = True
@@ -750,13 +767,6 @@ def create_nodes(
     ) -> dict:
 
         if pest_referral_handler is None:
-            return {
-                "pest_referral_message": None,
-                "pest_referral_replace_response": False,
-            }
-
-        domain = state.get("domain")
-        if domain != AssistantDomain.PEST_CONTROL:
             return {
                 "pest_referral_message": None,
                 "pest_referral_replace_response": False,

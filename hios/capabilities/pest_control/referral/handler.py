@@ -330,9 +330,13 @@ def _current_referral(
     state: HomeAssistantState,
 ) -> PestControlReferralState:
     existing = state.get("pest_referral")
-    if existing is not None:
+    if existing is None:
+        return PestControlReferralState()
+    if isinstance(existing, PestControlReferralState):
         return existing
-    return PestControlReferralState()
+    if isinstance(existing, dict):
+        return PestControlReferralState.model_validate(existing)
+    return existing
 
 
 def _issue_is_confirmed(
@@ -360,17 +364,32 @@ _REFERRAL_OFFER = re.compile(
 )
 
 
+def _message_kind(message: object) -> str:
+    if isinstance(message, dict):
+        kind = message.get("type") or message.get("role") or ""
+        return str(kind)
+    return str(getattr(message, "type", "") or "")
+
+
+def _message_text(message: object) -> str:
+    if isinstance(message, dict):
+        content = message.get("content")
+        if content is None and isinstance(message.get("data"), dict):
+            content = message["data"].get("content")
+    else:
+        content = getattr(message, "content", "")
+    return content if isinstance(content, str) else ""
+
+
 def _assistant_offered_referral(
     state: HomeAssistantState,
 ) -> bool:
     """True when the last assistant reply already offered a referral."""
 
     for message in reversed(state.get("messages") or []):
-        if getattr(message, "type", None) != "ai":
+        if _message_kind(message) not in {"ai", "assistant"}:
             continue
-        content = getattr(message, "content", "")
-        if not isinstance(content, str):
-            return False
+        content = _message_text(message)
         return _REFERRAL_OFFER.search(content) is not None
     return False
 
@@ -380,12 +399,9 @@ def _problem_from_conversation(
 ) -> str:
     lines: list[str] = []
     for message in state.get("messages") or []:
-        if getattr(message, "type", None) != "human":
+        if _message_kind(message) not in {"human", "user"}:
             continue
-        content = getattr(message, "content", "")
-        if not isinstance(content, str):
-            continue
-        text = content.strip()
+        text = _message_text(message).strip()
         if (
             not text
             or is_referral_request(text)
